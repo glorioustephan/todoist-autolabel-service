@@ -29,6 +29,7 @@ module.exports = {
       kill_timeout: 5000,
       // Listen for shutdown signals
       listen_timeout: 3000,
+      exec_mode: 'fork',
     },
   ],
 };
