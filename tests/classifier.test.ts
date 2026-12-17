@@ -961,4 +961,258 @@ describe('classifier.ts - Claude AI Classification', () => {
       }
     });
   });
+
+  describe('optional descriptions and instructions', () => {
+    const okResponse = {
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: '{"labels": ["study"]}' }],
+    };
+
+    const request = (labels: string[]): ClassificationRequest => ({
+      taskId: asTaskId('task-1'),
+      content: 'Read chapter 3',
+      description: '',
+      availableLabels: labels,
+    });
+
+    /** Initialise a classifier from a labels file body and return the single API call's arguments. */
+    async function classifyWith(fileBody: unknown, labels: string[]) {
+      mockReadFile.mockResolvedValue(JSON.stringify(fileBody));
+      mockBetaMessagesCreate.mockResolvedValue(okResponse);
+      const classifier = new TaskClassifier(config);
+      const init = await classifier.initialize();
+      expect(init.success).toBe(true);
+      await classifier.classifyTask(request(labels));
+      expect(mockBetaMessagesCreate).toHaveBeenCalledTimes(1);
+      return mockBetaMessagesCreate.mock.calls[0]![0] as {
+        system: string;
+        messages: [{ content: string }];
+        output_format: { schema: { properties: { labels: { items: { enum: string[] } } } } };
+      };
+    }
+
+    describe('old format (names and colours only)', () => {
+      it('keeps the comma-separated list and the unchanged system prompt', async () => {
+        const call = await classifyWith(
+          { labels: [{ name: 'study', color: 'blue' }, { name: 'work', color: 'red' }] },
+          ['study', 'work']
+        );
+
+        expect(call.messages[0].content).toBe(
+          'Classify this task and assign appropriate labels.\n\n' +
+            'Task: Read chapter 3\n\n' +
+            'Available labels: study, work'
+        );
+        expect(call.system).toBe(
+          `You are a task classification assistant. Your job is to analyze tasks and assign the most appropriate labels from a predefined taxonomy.
+
+Guidelines:
+- Select 1-5 labels that best categorize the task
+- Prefer more specific labels over general ones when applicable
+- Consider both the task title and description when classifying
+- If unsure, choose broader category labels`
+        );
+      });
+
+      it('treats empty or whitespace-only description and instructions as absent', async () => {
+        const call = await classifyWith(
+          {
+            labels: [
+              { name: 'study', color: 'blue', description: '' },
+              { name: 'work', color: 'red', description: '   ' },
+            ],
+            instructions: '  \n ',
+          },
+          ['study', 'work']
+        );
+
+        expect(call.messages[0].content).toContain('Available labels: study, work');
+        expect(call.system.endsWith('choose broader category labels')).toBe(true);
+      });
+    });
+
+    describe('descriptions', () => {
+      it('lists labels one per line as "name: description"', async () => {
+        const call = await classifyWith(
+          {
+            labels: [
+              { name: 'study', color: 'blue', description: 'Reading to learn' },
+              { name: 'work', color: 'red', description: 'Paid job tasks' },
+            ],
+          },
+          ['study', 'work']
+        );
+
+        expect(call.messages[0].content).toContain(
+          'Available labels:\nstudy: Reading to learn\nwork: Paid job tasks'
+        );
+        expect(call.messages[0].content).not.toContain('Available labels: study');
+      });
+
+      it('lists a label with no description by name only when others have one', async () => {
+        const call = await classifyWith(
+          {
+            labels: [
+              { name: 'study', color: 'blue', description: 'Reading to learn' },
+              { name: 'work', color: 'red' },
+            ],
+          },
+          ['study', 'work']
+        );
+
+        expect(call.messages[0].content).toContain('Available labels:\nstudy: Reading to learn\nwork');
+        expect(call.messages[0].content).not.toContain('work:');
+      });
+
+      it('collapses newlines inside a description so each label stays on one line', async () => {
+        const call = await classifyWith(
+          { labels: [{ name: 'study', color: 'blue', description: 'Reading\n  to   learn' }] },
+          ['study']
+        );
+
+        expect(call.messages[0].content).toContain('Available labels:\nstudy: Reading to learn');
+      });
+
+      it('shows descriptions only for the labels in the request', async () => {
+        const call = await classifyWith(
+          {
+            labels: [
+              { name: 'study', color: 'blue', description: 'Reading to learn' },
+              { name: 'work', color: 'red', description: 'Paid job tasks' },
+            ],
+          },
+          ['study']
+        );
+
+        expect(call.messages[0].content).toContain('study: Reading to learn');
+        expect(call.messages[0].content).not.toContain('Paid job tasks');
+      });
+
+      it('still constrains the output schema to the label names alone', async () => {
+        const call = await classifyWith(
+          {
+            labels: [
+              { name: 'study', color: 'blue', description: 'Reading to learn' },
+              { name: 'work', color: 'red', description: 'Paid job tasks' },
+            ],
+          },
+          ['study', 'work']
+        );
+
+        expect(call.output_format.schema.properties.labels.items.enum).toEqual(['study', 'work']);
+      });
+    });
+
+    describe('instructions', () => {
+      it('appends instructions to the system prompt after the built-in guidelines', async () => {
+        const call = await classifyWith(
+          {
+            labels: [{ name: 'study', color: 'blue' }],
+            instructions: 'Always add the root label with a shared word.',
+          },
+          ['study']
+        );
+
+        const guidelines = call.system.indexOf('If unsure, choose broader category labels');
+        const extra = call.system.indexOf('Always add the root label with a shared word.');
+        expect(guidelines).toBeGreaterThan(-1);
+        expect(extra).toBeGreaterThan(guidelines);
+        expect(call.system.endsWith('Always add the root label with a shared word.')).toBe(true);
+      });
+
+      it('does not put instructions in the user prompt', async () => {
+        const call = await classifyWith(
+          { labels: [{ name: 'study', color: 'blue' }], instructions: 'UNIQUE-RULE' },
+          ['study']
+        );
+
+        expect(call.messages[0].content).not.toContain('UNIQUE-RULE');
+      });
+
+      it('picks up new descriptions and instructions after reloadLabels()', async () => {
+        mockReadFile.mockResolvedValue(JSON.stringify({ labels: [{ name: 'a', color: 'red' }] }));
+        mockBetaMessagesCreate.mockResolvedValue(okResponse);
+        const classifier = new TaskClassifier(config);
+        await classifier.initialize();
+
+        mockReadFile.mockResolvedValue(
+          JSON.stringify({
+            labels: [{ name: 'a', color: 'red', description: 'Alpha' }],
+            instructions: 'NEW-RULE',
+          })
+        );
+        await classifier.reloadLabels();
+        await classifier.classifyTask(request(['a']));
+
+        const call = mockBetaMessagesCreate.mock.calls[0]![0] as {
+          system: string;
+          messages: [{ content: string }];
+        };
+        expect(call.system).toContain('NEW-RULE');
+        expect(call.messages[0].content).toContain('a: Alpha');
+      });
+    });
+
+    describe('loadLabels() with the new fields', () => {
+      it('still returns plain names when descriptions and instructions are present', async () => {
+        mockReadFile.mockResolvedValue(
+          JSON.stringify({
+            labels: [{ name: 'study', color: 'blue', description: 'Reading to learn' }],
+            instructions: 'Be concise.',
+          })
+        );
+
+        const result = await loadLabels('/path/to/labels.json');
+
+        expect(result).toEqual({ success: true, data: ['study'] });
+      });
+    });
+
+    describe('malformed fields', () => {
+      const malformed: [string, unknown][] = [
+        ['a numeric description', { labels: [{ name: 'a', description: 5 }] }],
+        ['a null description', { labels: [{ name: 'a', description: null }] }],
+        ['an array description', { labels: [{ name: 'a', description: ['x'] }] }],
+        ['a numeric instructions value', { labels: [{ name: 'a' }], instructions: 7 }],
+        ['a null instructions value', { labels: [{ name: 'a' }], instructions: null }],
+        ['an object instructions value', { labels: [{ name: 'a' }], instructions: { text: 'x' } }],
+        ['a bad description on one of several labels', {
+          labels: [{ name: 'a', description: 'ok' }, { name: 'b', description: false }],
+        }],
+      ];
+
+      it.each(malformed)('rejects %s', async (_title, body) => {
+        mockReadFile.mockResolvedValue(JSON.stringify(body));
+
+        const result = await loadLabels('/path/to/labels.json');
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error).toContain('Invalid labels file');
+        }
+      });
+
+      it('fails initialize() so the service does not start with a broken file', async () => {
+        mockReadFile.mockResolvedValue(
+          JSON.stringify({ labels: [{ name: 'a' }], instructions: 7 })
+        );
+
+        const result = await new TaskClassifier(config).initialize();
+
+        expect(result.success).toBe(false);
+      });
+
+      it('names the optional fields in the error message', async () => {
+        mockReadFile.mockResolvedValue(JSON.stringify({ labels: [{ name: 'a' }], instructions: 7 }));
+
+        const result = await loadLabels('/path/to/labels.json');
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error).toContain('"description"?: string');
+          expect(result.error).toContain('"instructions"?: string');
+        }
+      });
+    });
+  });
 });

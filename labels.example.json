@@ -1,14 +1,15 @@
 {
+  "instructions": "Pick the label for what the action is, then add a context label only if the task needs it. Use at most two labels unless the task clearly spans more.",
   "labels": [
-    { "name": "urgent",       "color": "red" },
-    { "name": "important",    "color": "berry_red" },
-    { "name": "follow-up",    "color": "red" },
-    { "name": "waiting",      "color": "grey" },
-    { "name": "someday",      "color": "charcoal" },
-    { "name": "reference",    "color": "grey" },
-    { "name": "errands",      "color": "red" },
-    { "name": "work",         "color": "berry_red" },
-    { "name": "personal",     "color": "grey" },
-    { "name": "home",         "color": "charcoal" }
+    { "name": "urgent",    "color": "red",       "description": "Has a hard deadline within the next two days" },
+    { "name": "important", "color": "berry_red", "description": "Matters for a long-term goal, even without a deadline" },
+    { "name": "follow-up", "color": "red",       "description": "Needs a nudge or a reply to something already in motion" },
+    { "name": "waiting",   "color": "grey",      "description": "Blocked until someone else acts" },
+    { "name": "someday",   "color": "charcoal",  "description": "An idea to revisit later; no commitment yet" },
+    { "name": "reference", "color": "grey",      "description": "Information to keep, with nothing to do" },
+    { "name": "errands",   "color": "red",       "description": "Needs a trip out of the house, such as a shop or the post office" },
+    { "name": "work",      "color": "berry_red", "description": "Part of your paid job" },
+    { "name": "personal",  "color": "grey",      "description": "Your own life outside work and home upkeep" },
+    { "name": "home",      "color": "charcoal",  "description": "Upkeep, repairs and chores around the house" }
   ]
 }

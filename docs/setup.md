@@ -88,6 +88,27 @@ A starting point (red/grey themed to match Todoist's palette) is published with 
 }
 ```
 
+#### Optional fields: `description` and `instructions`
+
+Each label may carry a `description` string, and the file may carry a top-level `instructions` string. Both are optional.
+
+```json
+{
+  "instructions": "Pick the label for what the action is. Add a context label only if the task needs it.",
+  "labels": [
+    { "name": "waiting", "color": "grey", "description": "Blocked until someone else acts" },
+    { "name": "errands", "color": "red",  "description": "Needs a trip out of the house" }
+  ]
+}
+```
+
+- When any label has a `description`, the prompt lists labels one per line as `name: description`. Labels without one appear as the bare name.
+- `instructions` is appended to the system prompt after the built-in guidelines.
+- The structured-output schema still allows only the label names, so the model cannot return anything outside your file.
+- A file with only names and colors behaves exactly as before. A field of the wrong type is rejected at startup.
+
+Descriptions and instructions are sent with every request, so longer text means more input tokens per task.
+
 Save your taxonomy as `labels.json` in the same directory as `.env` — or anywhere you like, and tell the CLI where to find it:
 
 ```bash

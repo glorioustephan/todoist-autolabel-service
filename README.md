@@ -105,6 +105,27 @@ LOG_LEVEL=info
 
 > Every label here must already exist in Todoist with the same name. The example file uses Todoist's `red` / `berry_red` / `grey` / `charcoal` named colors to match the Todoist brand palette.
 
+#### Optional: descriptions and instructions
+
+Label names alone leave the model guessing. Two optional fields let you say what each label means:
+
+```json
+{
+  "instructions": "Pick the label for what the action is. Add a context label only if the task needs it.",
+  "labels": [
+    { "name": "waiting", "color": "grey", "description": "Blocked until someone else acts" },
+    { "name": "errands", "color": "red",  "description": "Needs a trip out of the house" }
+  ]
+}
+```
+
+- `description` (string, per label). Sent with the label list. When any label has one, the list is written one label per line as `name: description`; a label without a description appears as its bare name. Line breaks inside a description are collapsed to spaces.
+- `instructions` (string, top level). Added to the system prompt after the built-in guidelines. Use it for rules that span labels, such as which label to prefer when two apply.
+
+Both are optional. A file with only names and colors produces exactly the same prompt as before. A field of the wrong type (for example a numeric `description`) makes the file invalid and the service refuses to start. The output schema still limits answers to the names in the file, whatever the descriptions say.
+
+Descriptions and instructions are sent on every request, so a long file costs more input tokens per task.
+
 ### 3. Run
 
 ```bash
@@ -191,7 +212,7 @@ Structured Outputs is supported on **Claude Haiku 4.5+, Sonnet 4.5+, and Opus 4+
 
 1. **Poll** — Every `POLL_INTERVAL_MS`, fetch the Inbox via the Todoist API v1.
 2. **Filter** — Skip completed tasks and tasks that already have any labels.
-3. **Classify** — Send `(content, description, available_labels[])` to Claude with a JSON-schema-constrained `output_format`. The model can only emit names from your taxonomy.
+3. **Classify** — Send `(content, description, available_labels[])` to Claude, plus any label descriptions and `instructions` from your labels file, with a JSON-schema-constrained `output_format`. The model can only emit names from your taxonomy.
 4. **Apply** — Patch labels back to Todoist.
 5. **Track** — Record the attempt in SQLite (success, retry, or permanent fail after 3 tries).
 
