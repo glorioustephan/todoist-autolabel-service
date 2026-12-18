@@ -99,11 +99,13 @@ export function isLabelsConfig(value: unknown): value is LabelsConfig {
  * Build the classification system prompt.
  * Optional `instructions` from the labels file follow the built-in guidelines.
  */
-function buildSystemPrompt(instructions?: string): string {
+function buildSystemPrompt(maxLabels: number, instructions?: string): string {
+  // Only the first `maxLabels` labels are kept, so the best fit has to come first.
+  const max = Math.max(1, Math.floor(maxLabels));
   const base = `You are a task classification assistant. Your job is to analyze tasks and assign the most appropriate labels from a predefined taxonomy.
 
 Guidelines:
-- Select 1-5 labels that best categorize the task
+- Select 1-${max} labels that best categorize the task, listing the best-fitting label first
 - Prefer more specific labels over general ones when applicable
 - Consider both the task title and description when classifying
 - If unsure, choose broader category labels`;
@@ -284,7 +286,7 @@ export class TaskClassifier {
         model: this.config.anthropicModel,
         max_tokens: 256,
         betas: [STRUCTURED_OUTPUTS_BETA],
-        system: buildSystemPrompt(this.instructions),
+        system: buildSystemPrompt(this.config.maxLabelsPerTask, this.instructions),
         messages: [
           {
             role: 'user',

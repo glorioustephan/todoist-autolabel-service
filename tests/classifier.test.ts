@@ -854,7 +854,10 @@ describe('classifier.ts - Claude AI Classification', () => {
 
       const callArgs = mockBetaMessagesCreate.mock.calls[0]![0];
       expect(callArgs.system).toContain('task classification assistant');
-      expect(callArgs.system).toContain('1-5 labels');
+      // The count follows maxLabelsPerTask (3 here), and the best fit must come first
+      // because only the first maxLabelsPerTask labels are kept.
+      expect(callArgs.system).toContain('1-3 labels');
+      expect(callArgs.system).toContain('best-fitting label first');
     });
   });
 
@@ -1007,7 +1010,7 @@ describe('classifier.ts - Claude AI Classification', () => {
           `You are a task classification assistant. Your job is to analyze tasks and assign the most appropriate labels from a predefined taxonomy.
 
 Guidelines:
-- Select 1-5 labels that best categorize the task
+- Select 1-3 labels that best categorize the task, listing the best-fitting label first
 - Prefer more specific labels over general ones when applicable
 - Consider both the task title and description when classifying
 - If unsure, choose broader category labels`
