@@ -19,9 +19,20 @@ import { getLogger } from './logger.js';
 const STRUCTURED_OUTPUTS_BETA = 'structured-outputs-2025-11-13';
 
 /**
- * Load labels from the labels.json file asynchronously
+ * Load label names from the labels.json file asynchronously
  */
 export async function loadLabels(labelsPath: string): Promise<Result<readonly string[], string>> {
+  const result = await loadLabelsConfig(labelsPath);
+  if (!result.success) {
+    return err(result.error);
+  }
+  return ok(result.data.labels.map((l) => l.name));
+}
+
+/**
+ * Load the full labels file (names, optional descriptions, optional instructions)
+ */
+export async function loadLabelsConfig(labelsPath: string): Promise<Result<LabelsConfig, string>> {
   const logger = getLogger();
 
   try {
@@ -31,14 +42,13 @@ export async function loadLabels(labelsPath: string): Promise<Result<readonly st
     // Type guard for LabelsConfig
     if (!isLabelsConfig(config)) {
       return err(
-        `Invalid labels file at ${labelsPath}: expected { "labels": [{ "name": string, "color"?: string }, ...] }`
+        `Invalid labels file at ${labelsPath}: expected { "labels": [{ "name": string, "color"?: string, "description"?: string }, ...], "instructions"?: string }`
       );
     }
 
-    const labelNames = config.labels.map((l) => l.name);
-    logger.debug(`Loaded ${labelNames.length} labels from ${labelsPath}`);
+    logger.debug(`Loaded ${config.labels.length} labels from ${labelsPath}`);
 
-    return ok(labelNames);
+    return ok(config);
   } catch (error) {
     if (isNodeError(error) && error.code === 'ENOENT') {
       return err(
@@ -63,33 +73,69 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 /**
  * Type guard for LabelsConfig
  */
-function isLabelsConfig(value: unknown): value is LabelsConfig {
+export function isLabelsConfig(value: unknown): value is LabelsConfig {
+  if (typeof value !== 'object' || value === null || !('labels' in value)) {
+    return false;
+  }
+  const { labels, instructions } = value as { labels: unknown; instructions?: unknown };
+
+  // `instructions` is optional, but must be a string when present.
+  if (instructions !== undefined && typeof instructions !== 'string') {
+    return false;
+  }
+
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    'labels' in value &&
-    Array.isArray((value as { labels: unknown }).labels) &&
-    (value as { labels: unknown[] }).labels.every(
-      (label) =>
-        typeof label === 'object' &&
-        label !== null &&
-        'name' in label &&
-        typeof (label as { name: unknown }).name === 'string'
-    )
+    Array.isArray(labels) &&
+    labels.every((label: unknown) => {
+      if (typeof label !== 'object' || label === null) return false;
+      const { name, description } = label as { name?: unknown; description?: unknown };
+      // `description` is optional, but must be a string when present.
+      return typeof name === 'string' && (description === undefined || typeof description === 'string');
+    })
   );
 }
 
 /**
- * Build the classification system prompt
+ * Build the classification system prompt.
+ * Optional `instructions` from the labels file follow the built-in guidelines.
  */
-function buildSystemPrompt(): string {
-  return `You are a task classification assistant. Your job is to analyze tasks and assign the most appropriate labels from a predefined taxonomy.
+function buildSystemPrompt(instructions?: string): string {
+  const base = `You are a task classification assistant. Your job is to analyze tasks and assign the most appropriate labels from a predefined taxonomy.
 
 Guidelines:
 - Select 1-5 labels that best categorize the task
 - Prefer more specific labels over general ones when applicable
 - Consider both the task title and description when classifying
 - If unsure, choose broader category labels`;
+
+  const extra = instructions?.trim();
+  return extra ? `${base}\n\n${extra}` : base;
+}
+
+/** Collapse whitespace so a multi-line description cannot break the one-label-per-line list. */
+function singleLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Format the label list for the prompt.
+ * Without any description this is the original comma-separated list. With at
+ * least one description it is one `name: description` line per label.
+ */
+function formatLabels(
+  availableLabels: string[],
+  descriptions: ReadonlyMap<string, string>
+): string {
+  const hasDescriptions = availableLabels.some((name) => descriptions.has(name));
+  if (!hasDescriptions) {
+    return `Available labels: ${availableLabels.join(', ')}`;
+  }
+
+  const lines = availableLabels.map((name) => {
+    const description = descriptions.get(name);
+    return description ? `${name}: ${description}` : name;
+  });
+  return `Available labels:\n${lines.join('\n')}`;
 }
 
 /**
@@ -98,10 +144,9 @@ Guidelines:
 function buildUserPrompt(
   taskContent: string,
   taskDescription: string,
-  availableLabels: string[]
+  availableLabels: string[],
+  descriptions: ReadonlyMap<string, string> = new Map()
 ): string {
-  const labelsFormatted = availableLabels.join(', ');
-  
   let prompt = `Classify this task and assign appropriate labels.
 
 Task: ${taskContent}`;
@@ -110,7 +155,7 @@ Task: ${taskContent}`;
     prompt += `\nDescription: ${taskDescription}`;
   }
 
-  prompt += `\n\nAvailable labels: ${labelsFormatted}`;
+  prompt += `\n\n${formatLabels(availableLabels, descriptions)}`;
 
   return prompt;
 }
@@ -150,6 +195,9 @@ export class TaskClassifier {
   private client: Anthropic;
   private config: Config;
   private availableLabels: readonly string[] = [];
+  /** name -> single-line description, only for labels that have a non-empty one */
+  private labelDescriptions: ReadonlyMap<string, string> = new Map();
+  private instructions: string | undefined;
   private isInitialized = false;
 
   constructor(config: Config) {
@@ -167,12 +215,23 @@ export class TaskClassifier {
       return ok(undefined);
     }
 
-    const labelsResult = await loadLabels(this.config.labelsPath);
+    const labelsResult = await loadLabelsConfig(this.config.labelsPath);
     if (!labelsResult.success) {
       return err(labelsResult.error);
     }
 
-    this.availableLabels = labelsResult.data;
+    const { labels, instructions } = labelsResult.data;
+    const descriptions = new Map<string, string>();
+    for (const label of labels) {
+      const description = label.description ? singleLine(label.description) : '';
+      if (description) {
+        descriptions.set(label.name, description);
+      }
+    }
+
+    this.availableLabels = labels.map((l) => l.name);
+    this.labelDescriptions = descriptions;
+    this.instructions = instructions;
     this.isInitialized = true;
     return ok(undefined);
   }
@@ -225,11 +284,16 @@ export class TaskClassifier {
         model: this.config.anthropicModel,
         max_tokens: 256,
         betas: [STRUCTURED_OUTPUTS_BETA],
-        system: buildSystemPrompt(),
+        system: buildSystemPrompt(this.instructions),
         messages: [
           {
             role: 'user',
-            content: buildUserPrompt(request.content, request.description, [...labelsToUse]),
+            content: buildUserPrompt(
+              request.content,
+              request.description,
+              [...labelsToUse],
+              this.labelDescriptions
+            ),
           },
         ],
         output_format: {

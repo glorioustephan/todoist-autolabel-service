@@ -88,10 +88,14 @@ export interface TodoistLabel {
 export interface LabelDefinition {
   name: string;
   color: string;
+  /** Optional one-line definition shown to the model next to the label name. */
+  description?: string;
 }
 
 export interface LabelsConfig {
   labels: LabelDefinition[];
+  /** Optional extra rules appended to the system prompt after the built-in guidelines. */
+  instructions?: string;
 }
 
 // ============================================
