@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/glorioustephan/todoist-autolabel-service/compare/todoist-autolabel-v1.1.0...todoist-autolabel-v1.2.0) (2026-12-18)
+
+
+### Features
+
+* **classifier:** optional label descriptions and prompt instructions ([aebfb7f](https://github.com/glorioustephan/todoist-autolabel-service/commit/aebfb7f10a4e38d9b65cb52b7b0f8f155fed9152))
+* **classifier:** optional label descriptions and prompt instructions ([f0b5979](https://github.com/glorioustephan/todoist-autolabel-service/commit/f0b597919a1016db96c24c5d6a9490e6e74653d5))
+
 ## [1.1.0](https://github.com/glorioustephan/todoist-autolabel-service/compare/todoist-autolabel-v1.0.0...todoist-autolabel-v1.1.0) (2026-05-11)
 
 
