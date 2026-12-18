@@ -73,7 +73,7 @@ Before opening a PR:
 5. If you change the public library surface (`src/index.ts`), call it out in
    your PR description; consumers depend on it.
 
-CI runs the same three commands across Node 20 and 22.
+CI runs the same three commands on Node 22.
 
 ## Release flow
 
