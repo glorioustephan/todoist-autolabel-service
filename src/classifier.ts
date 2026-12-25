@@ -18,6 +18,10 @@ import { getLogger } from './logger.js';
 // Structured Outputs beta header
 const STRUCTURED_OUTPUTS_BETA = 'structured-outputs-2025-11-13';
 
+// Newer models (Haiku 5.5 and later) think by default, and thinking tokens
+// count toward this limit, so it needs far more room than the short JSON answer.
+const MAX_OUTPUT_TOKENS = 16000;
+
 /**
  * Load label names from the labels.json file asynchronously
  */
@@ -285,7 +289,7 @@ export class TaskClassifier {
       // Use beta API with structured outputs for guaranteed valid JSON
       const message = await this.client.beta.messages.create({
         model: this.config.anthropicModel,
-        max_tokens: 256,
+        max_tokens: MAX_OUTPUT_TOKENS,
         betas: [STRUCTURED_OUTPUTS_BETA],
         system: buildSystemPrompt(this.instructions),
         messages: [
@@ -315,10 +319,17 @@ export class TaskClassifier {
         });
       }
 
-      // Extract and parse the guaranteed-valid JSON response
-      const responseText = message.content[0]?.type === 'text'
-        ? message.content[0].text
-        : '{"labels":[]}';
+      if (message.stop_reason === 'max_tokens') {
+        throw new Error(`Response was cut off at max_tokens (${MAX_OUTPUT_TOKENS})`);
+      }
+
+      // The JSON answer is in the text block, which can follow a thinking block
+      const textBlock = message.content.find((block) => block.type === 'text');
+      if (!textBlock) {
+        const types = message.content.map((block) => block.type).join(', ') || 'none';
+        throw new Error(`Response had no text block (content types: ${types})`);
+      }
+      const responseText = textBlock.text;
 
       const parsed: ClassificationResponse = JSON.parse(responseText);
 

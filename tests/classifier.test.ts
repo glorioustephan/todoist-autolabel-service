@@ -278,7 +278,7 @@ describe('classifier.ts - Claude AI Classification', () => {
 
         expect(mockBetaMessagesCreate).toHaveBeenCalledWith({
           model: 'claude-haiku-4-5-20251001',
-          max_tokens: 256,
+          max_tokens: 16000,
           betas: ['structured-outputs-2025-11-13'],
           system: expect.stringContaining('task classification assistant'),
           messages: [
@@ -503,24 +503,55 @@ describe('classifier.ts - Claude AI Classification', () => {
         );
       });
 
-      it('should handle non-text content in response', async () => {
-        const mockResponse = {
+      it('should read the answer after a leading thinking block', async () => {
+        mockBetaMessagesCreate.mockResolvedValue({
           stop_reason: 'end_turn',
           content: [
-            {
-              type: 'image', // Non-text content
-              source: { type: 'base64', media_type: 'image/png', data: 'abc123' },
-            },
+            { type: 'thinking', thinking: '', signature: 'sig' },
+            { type: 'text', text: '{"labels": ["work"]}' },
           ],
-        };
-        mockBetaMessagesCreate.mockResolvedValue(mockResponse);
+        });
 
         const result = await classifier.classifyTask(classificationRequest);
 
         expect(result.success).toBe(true);
         if (result.success) {
-          expect(result.data.labels).toEqual([]);
-          expect(result.data.rawResponse).toBe('{"labels":[]}');
+          expect(result.data.labels).toEqual(['work']);
+          expect(result.data.rawResponse).toBe('{"labels": ["work"]}');
+        }
+      });
+
+      it.each([
+        ['only thinking', [{ type: 'thinking', thinking: '', signature: 'sig' }]],
+        [
+          'a partial answer',
+          [
+            { type: 'thinking', thinking: '', signature: 'sig' },
+            { type: 'text', text: '{"labels": ["wo' },
+          ],
+        ],
+      ])('should return an error when max_tokens leaves %s', async (_name, content) => {
+        mockBetaMessagesCreate.mockResolvedValue({ stop_reason: 'max_tokens', content });
+
+        const result = await classifier.classifyTask(classificationRequest);
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error).toContain('cut off at max_tokens');
+        }
+      });
+
+      it('should return an error when the response has no text block', async () => {
+        mockBetaMessagesCreate.mockResolvedValue({
+          stop_reason: 'end_turn',
+          content: [{ type: 'thinking', thinking: '', signature: 'sig' }],
+        });
+
+        const result = await classifier.classifyTask(classificationRequest);
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error).toContain('no text block');
         }
       });
 
