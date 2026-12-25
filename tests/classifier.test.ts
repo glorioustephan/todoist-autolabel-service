@@ -298,6 +298,7 @@ describe('classifier.ts - Claude AI Classification', () => {
                     type: 'string',
                     enum: ['productivity', 'work', 'documentation'],
                   }),
+                  minItems: 1,
                 }),
               }),
             }),
@@ -431,6 +432,12 @@ describe('classifier.ts - Claude AI Classification', () => {
         if (result.success) {
           expect(result.data.labels).toEqual([]);
         }
+        expect(mockLogger.warn).toHaveBeenCalledWith('Classifier returned no labels', {
+          taskId: 'task-123',
+          stopReason: 'end_turn',
+          contentTypes: ['text'],
+          response: '{"labels": []}',
+        });
       });
 
       it('should handle refusal response', async () => {

@@ -161,7 +161,9 @@ Task: ${taskContent}`;
 }
 
 /**
- * Build the JSON schema for structured output
+ * Build the JSON schema for structured output.
+ * `minItems: 1` stops the model from answering with an empty list, which the
+ * sync loop counts as a failed attempt. The API accepts only 0 or 1 here.
  */
 function buildOutputSchema(availableLabels: string[]): Record<string, unknown> {
   return {
@@ -173,6 +175,7 @@ function buildOutputSchema(availableLabels: string[]): Record<string, unknown> {
           type: 'string',
           enum: availableLabels,
         },
+        minItems: 1,
         description: 'Array of label names that best categorize this task',
       },
     },
@@ -321,6 +324,15 @@ export class TaskClassifier {
 
       // Limit to configured max labels
       const labels = parsed.labels.slice(0, this.config.maxLabelsPerTask);
+
+      if (labels.length === 0) {
+        logger.warn('Classifier returned no labels', {
+          taskId: request.taskId,
+          stopReason: message.stop_reason,
+          contentTypes: message.content.map((block) => block.type),
+          response: responseText,
+        });
+      }
 
       logger.debug('Classification result', {
         taskId: request.taskId,
