@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.1](https://github.com/glorioustephan/todoist-autolabel-service/compare/todoist-autolabel-v1.2.0...todoist-autolabel-v1.2.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **classifier:** read the answer when the model thinks first ([5e51069](https://github.com/glorioustephan/todoist-autolabel-service/commit/5e51069dd3ae4db4fb730fb42b76708bb7647ddd))
+* **classifier:** require at least one label in the output schema ([2d8fd59](https://github.com/glorioustephan/todoist-autolabel-service/commit/2d8fd59fc4e9b2bf2329f48cefc65c2bb2735534))
+* **classifier:** require at least one label in the output schema ([88f3bee](https://github.com/glorioustephan/todoist-autolabel-service/commit/88f3beef4edf7dfa6602f26a7947bd1ed292f6d7))
+
 ## [1.2.0](https://github.com/glorioustephan/todoist-autolabel-service/compare/todoist-autolabel-v1.1.0...todoist-autolabel-v1.2.0) (2026-12-18)
 
 
